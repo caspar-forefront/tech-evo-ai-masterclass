@@ -1,0 +1,1136 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Steering the agent</title>
+<!--
+  Lab 3 presentation for the Tech Evolution AI Masterclass. One self-contained file.
+  The slide content and speaker notes are in docs/lab3-slides.md. The styles and the script come from
+  the Lab 1 deck (docs/presentation.html), with the Lab 3 additions at the end of the style block.
+
+  Keys: ← → or space to navigate · Q Q&A · D demos · S spec-driven development · F fullscreen · Home / End.
+  A URL hash opens a slide: #12 is slide 12. #qa, #demos, and #sdd open the section slides.
+  PDF: open this file with ?print at the end of the URL, then print to PDF (1280 × 720, no margins).
+-->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+  :root {
+    /* Forefront identity: Manrope, and the gradient orange → pink → cyan (never reversed).
+       The three gradient stops are also the role colours on the slides. */
+    --bg: #101118;
+    --panel: #191A24;
+    --panel2: #14151D;
+    --line: #2E3040;
+    --text: #F1ECE4;
+    --muted: #9C9AA6;
+    --orange: #FF6B0B;  /* accent · the loop · assistant messages */
+    --pink: #FFB7F8;    /* the system prompt */
+    --cyan: #79F2FB;    /* user messages · the provider */
+    --green: #8FD3A0;   /* tools and tool results. A functional colour, not in the brand palette. */
+    --gradient: linear-gradient(90deg, #FF6B0B 0%, #FFB7F8 50%, #79F2FB 100%);
+    --sans: "Manrope", Arial, sans-serif;
+    --mono: "IBM Plex Mono", "SF Mono", Menlo, Consolas, monospace;
+    color-scheme: dark;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--sans);
+    overflow: hidden;
+  }
+
+  #stage-wrap {
+    position: fixed; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+  }
+  #stage {
+    width: 1280px; height: 720px;
+    position: relative; flex: none;
+    transform-origin: center center;
+  }
+
+  .slide {
+    position: absolute; inset: 0;
+    padding: 64px 80px 72px;
+    display: none;
+    flex-direction: column;
+  }
+  .slide.active { display: flex; }
+
+  /* ---------- shared slide furniture ---------- */
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 13px; letter-spacing: 0.18em; text-transform: uppercase;
+    color: var(--muted);
+    margin-bottom: 14px;
+  }
+  h2 {
+    font-size: 42px; font-weight: 800; letter-spacing: -0.025em;
+    line-height: 1.08; text-wrap: balance;
+    margin-bottom: 26px;
+  }
+  h2 .h2aside { font-size: 19px; font-weight: 400; color: var(--muted); letter-spacing: 0; margin-left: 10px; }
+  .lede { font-size: 19px; color: var(--muted); line-height: 1.45; margin: -12px 0 18px; max-width: 86ch; }
+  .lede b { color: var(--text); font-weight: 600; }
+  .punch {
+    margin-top: auto;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    font-size: 20px; font-weight: 600; color: var(--text);
+    letter-spacing: -0.01em; line-height: 1.3;
+  }
+  .punch .aside { color: var(--muted); font-weight: 400; font-size: 16px; letter-spacing: 0; }
+  .punch a, .lede a { color: var(--orange); text-decoration: none; }
+  .mono { font-family: var(--mono); font-size: 0.86em; }
+  .gradrule { height: 6px; width: 420px; border-radius: 3px; background: var(--gradient); }
+
+  /* ---------- code / transcript ---------- */
+  .code {
+    font-family: var(--mono);
+    background: var(--panel2);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 18px 22px;
+    font-size: 15px; line-height: 1.62;
+    overflow: hidden;
+    white-space: pre;
+  }
+  .code .c-key { color: var(--cyan); }
+  .code .c-str { color: var(--green); }
+  .code .c-kw  { color: var(--pink); }
+  .code .c-fn  { color: var(--orange); }
+  .code .c-cm  { color: var(--muted); }
+  .code .hl    { background: rgba(255,107,11,0.2); border-radius: 3px; padding: 0 2px; }
+  .code .ln    { display: block; margin: 0 -10px; padding: 0 10px; border-radius: 4px; }
+  .code .ln.hlon { background: rgba(255,107,11,0.2); }
+  @media (prefers-reduced-motion: no-preference) {
+    .code .ln { transition: background .25s ease; }
+  }
+  .code.wrap { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .code.src {
+    column-count: 3; column-gap: 26px; column-rule: 1px solid var(--line);
+    white-space: pre-wrap; overflow-wrap: anywhere;
+    font-size: 10px; line-height: 1.3; padding: 12px 16px; flex: 1; min-height: 0;
+  }
+
+  /* ---------- layout helpers ---------- */
+  .cols { display: flex; gap: 32px; align-items: stretch; min-height: 0; flex: 1; }
+  .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 14px; }
+  .collabel { font-family: var(--mono); font-size: 13px; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; }
+  ul.talk { list-style: none; display: flex; flex-direction: column; gap: 11px; font-size: 17.5px; line-height: 1.42; }
+  ul.talk li { padding-left: 24px; position: relative; }
+  ul.talk li::before {
+    content: ""; position: absolute; left: 2px; top: 11px;
+    width: 10px; height: 3px; background: var(--orange);
+  }
+  ul.talk b { font-weight: 700; }
+
+  /* ---------- fragments ---------- */
+  .frag { visibility: hidden; }
+  .frag.on { visibility: visible; }
+  @media (prefers-reduced-motion: no-preference) {
+    .frag { opacity: 0; transform: translateY(6px); transition: opacity .28s ease, transform .28s ease; }
+    .frag.on { opacity: 1; transform: none; }
+  }
+
+  /* ---------- chrome ---------- */
+  #progress {
+    position: fixed; left: 0; top: 0; height: 3px; width: 0;
+    background: var(--gradient) no-repeat; background-size: 100vw 100%;
+    transition: width .2s ease;
+    z-index: 5;
+  }
+  #hud {
+    position: fixed; right: 18px; bottom: 14px;
+    display: flex; align-items: center; gap: 14px;
+    font-family: var(--mono); font-size: 13px; color: var(--muted);
+    z-index: 5;
+  }
+  #hud button {
+    background: var(--panel); color: var(--text);
+    border: 1px solid var(--line); border-radius: 5px;
+    font-family: var(--mono); font-size: 14px;
+    width: 34px; height: 30px; cursor: pointer;
+  }
+  #hud button:hover { border-color: var(--orange); }
+  #hud button:focus-visible { outline: 2px solid var(--orange); outline-offset: 2px; }
+  #hint {
+    position: fixed; left: 18px; bottom: 14px;
+    font-family: var(--mono); font-size: 12px; color: var(--muted);
+    z-index: 5;
+  }
+  :fullscreen #hud, :fullscreen #hint { display: none; }
+
+  /* ---------- title ---------- */
+  .s-title { justify-content: center; }
+  .s-title .loopmark { font-family: var(--mono); font-size: 15px; color: var(--muted); margin-bottom: 34px; }
+  .s-title h1 { font-size: 92px; font-weight: 800; letter-spacing: -0.04em; line-height: 0.98; }
+  .s-title h1 .wt { display: block; font-family: var(--mono); font-size: 40px; font-weight: 600; color: var(--muted); letter-spacing: 0; margin-bottom: 14px; }
+  .s-title .gradrule { margin-top: 30px; }
+  .s-title .subtitle { margin-top: 26px; font-size: 28px; font-weight: 600; letter-spacing: -0.015em; line-height: 1.25; max-width: 36ch; color: var(--text); }
+  .s-title .byline { margin-top: 40px; font-size: 20px; display: flex; gap: 22px; align-items: baseline; flex-wrap: wrap; }
+  .s-title .byline .mono { font-family: var(--mono); font-size: 15px; color: var(--muted); }
+
+  /* ---------- goal + agenda blocks ---------- */
+  .agenda { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; flex: 1; align-content: center; }
+  .agenda.four { grid-template-columns: repeat(4, 1fr); gap: 14px; }
+  .ablock { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 24px 24px 22px; display: flex; flex-direction: column; gap: 10px; }
+  .ablock .amin { font-family: var(--mono); font-size: 14px; color: var(--orange); }
+  .ablock .attl { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.14; }
+  .ablock .adesc { font-size: 16.5px; color: var(--muted); line-height: 1.45; }
+  .agenda.four .ablock { padding: 20px 20px 20px; }
+  .agenda.four .attl { font-size: 23px; }
+  .agenda.four .adesc { font-size: 15.5px; }
+  .tbar { margin-top: 22px; }
+  .ttrack { display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: var(--gradient); }
+  .ttrack span { display: block; height: 100%; border-right: 3px solid var(--bg); }
+  .ttrack span:last-child { border-right: 0; }
+  .tlabels { display: flex; position: relative; margin-top: 8px; font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+  .tlabels .tend { position: absolute; right: 0; top: 0; }
+
+  /* ---------- logo collage ---------- */
+  .collage { position: relative; flex: 1; }
+  .sticker {
+    position: absolute; border-radius: 12px; padding: 26px 30px;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.4);
+  }
+  .sticker img { width: 100%; height: auto; display: block; }
+  .sticker.light { background: #F3EFE6; }
+  .sticker.dark { background: var(--panel); border: 1px solid var(--line); }
+  .sticker .cap { position: absolute; bottom: 7px; right: 14px; font-family: var(--mono); font-size: 12px; color: #6E6A5E; }
+
+  /* ---------- claim ---------- */
+  .s-claim { justify-content: center; }
+  .s-claim blockquote { font-size: 54px; font-weight: 800; letter-spacing: -0.03em; line-height: 1.12; max-width: 24ch; text-wrap: balance; }
+  .s-claim .claimsub { margin-top: 22px; font-size: 24px; line-height: 1.4; max-width: 44ch; color: var(--muted); }
+  .s-claim .inpractice { margin-top: 34px; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.25; }
+  .s-claim .inpractice span { color: var(--muted); font-weight: 600; }
+  .s-claim .promise { margin-top: 34px; font-size: 20px; color: var(--muted); line-height: 1.5; }
+  .s-claim .promise b { color: var(--text); font-weight: 700; }
+  .accent { color: var(--orange); }
+
+  /* ---------- history timeline ---------- */
+  .timeline { display: flex; gap: 14px; flex: 0 1 auto; align-items: stretch; }
+  .era { flex: 1; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 18px 16px 14px; display: flex; flex-direction: column; gap: 8px; }
+  .era .eyr { font-family: var(--mono); font-size: 14px; color: var(--muted); }
+  .era .ettl { font-weight: 800; font-size: 19px; letter-spacing: -0.01em; }
+  .era .edesc { font-size: 14px; color: var(--muted); line-height: 1.45; }
+  .era .ecap { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 11.5px; color: var(--muted); line-height: 1.4; }
+  .era.now { border-color: var(--orange); }
+  .era.now .eyr, .era.now .ecap { color: var(--orange); }
+  .era.frag { visibility: visible; opacity: 0.22; transform: none; } /* stays in layout, dims until revealed */
+  .era.frag.on { opacity: 1; }
+
+  /* ---------- composition ---------- */
+  .compose { display: flex; flex-direction: column; gap: 14px; flex: 1; justify-content: center; }
+  .part { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 8px; padding: 18px 28px; display: flex; align-items: baseline; gap: 26px; }
+  .part.p0 { border-left-color: var(--cyan); background: transparent; border-style: dashed; }
+  .part.p1 { border-left-color: var(--pink); }
+  .part.p2 { border-left-color: var(--green); }
+  .part.p3 { border-left-color: var(--orange); }
+  .part .pnum { font-family: var(--mono); font-size: 15px; color: var(--muted); width: 24px; }
+  .part .pname { font-size: 29px; font-weight: 800; letter-spacing: -0.02em; width: 280px; flex: none; }
+  .part .pdesc { font-size: 17.5px; color: var(--muted); line-height: 1.4; flex: 1; }
+  .part .pdesc b { color: var(--text); font-weight: 600; }
+
+  /* ---------- system prompt anatomy ---------- */
+  .anat { display: flex; flex-direction: column; gap: 8px; }
+  .anat-row { display: flex; gap: 12px; align-items: stretch; }
+  .anat-label { width: 132px; flex-shrink: 0; font-family: var(--mono); font-size: 11.5px; letter-spacing: 0.08em; text-transform: uppercase; display: flex; align-items: center; justify-content: flex-end; text-align: right; }
+  .anat-body { flex: 1; min-width: 0; font-family: var(--mono); font-size: 11.5px; line-height: 1.45; background: var(--panel2); border: 1px solid var(--line); border-left-width: 4px; border-radius: 5px; padding: 7px 13px; white-space: pre-wrap; }
+  .prodstack { display: flex; flex-direction: column; gap: 10px; }
+  .prodcard { background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 6px; padding: 13px 18px; }
+  .prodcard .ph1 { font-weight: 800; font-size: 17px; }
+  .prodcard .ph1 small { font-family: var(--mono); font-size: 12px; color: var(--muted); font-weight: 400; margin-left: 10px; }
+  .prodcard .pitems { font-size: 14px; color: var(--muted); line-height: 1.5; margin-top: 4px; }
+  .sidenote { font-size: 14.5px; color: var(--muted); line-height: 1.45; margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
+
+  /* ---------- prompt size chart ---------- */
+  .chart { display: flex; flex-direction: column; gap: 17px; flex: 1; justify-content: center; }
+  .crow { display: flex; align-items: center; gap: 18px; }
+  .crow .cname { width: 236px; flex-shrink: 0; font-weight: 700; font-size: 18px; text-align: right; line-height: 1.2; }
+  .crow .cname small { display: block; font-family: var(--mono); font-size: 12px; color: var(--muted); font-weight: 400; margin-top: 2px; }
+  .crow .ctrack { flex: 1; height: 26px; position: relative; }
+  .crow .cbar { position: absolute; left: 0; top: 0; height: 100%; background: var(--orange); border-radius: 0 4px 4px 0; min-width: 3px; }
+  .crow .cval { position: absolute; top: 50%; transform: translateY(-50%); font-family: var(--mono); font-size: 14px; color: var(--text); white-space: nowrap; padding-left: 10px; }
+  .crow .cval.in { color: var(--bg); font-weight: 600; }
+  .clegend { display: flex; gap: 20px; font-family: var(--mono); font-size: 12.5px; color: var(--muted); padding-left: 254px; margin-top: -8px; }
+  .clegend span { display: inline-flex; align-items: center; gap: 7px; }
+  .clegend i { width: 11px; height: 11px; border-radius: 3px; display: inline-block; }
+
+  /* ---------- tools ---------- */
+  .toolgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .toolcard { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 11px 14px 12px; display: flex; flex-direction: column; gap: 7px; }
+  .toolcard .th { display: flex; gap: 14px; align-items: baseline; }
+  .toolcard .tn { font-family: var(--mono); font-size: 18px; font-weight: 600; color: var(--green); width: 58px; }
+  .toolcard .tr { font-size: 15.5px; color: var(--muted); }
+  .toolcard .code { font-size: 12px; line-height: 1.5; padding: 8px 11px; flex: 1; }
+
+  /* ---------- transcript messages ---------- */
+  .msg { font-family: var(--mono); font-size: 13px; line-height: 1.5; border: 1px solid var(--line); border-left-width: 4px; border-radius: 5px; background: var(--panel2); padding: 7px 13px; display: flex; gap: 12px; align-items: baseline; }
+  .msg .mrole { font-weight: 600; width: 96px; flex-shrink: 0; }
+  .msg .mtext { white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); min-width: 0; }
+  .convo { display: flex; flex-direction: column; gap: 8px; }
+  .convo .msg { font-size: 12.5px; line-height: 1.4; padding: 5px 12px; }
+  .m-system { border-left-color: var(--pink); } .m-system .mrole { color: var(--pink); }
+  .m-user { border-left-color: var(--cyan); } .m-user .mrole { color: var(--cyan); }
+  .m-assistant { border-left-color: var(--orange); } .m-assistant .mrole { color: var(--orange); }
+  .m-tool { border-left-color: var(--green); } .m-tool .mrole { color: var(--green); }
+  .exitbadge { font-family: var(--mono); font-size: 12.5px; line-height: 1.45; color: var(--green); border: 1px solid rgba(143,211,160,.4); background: rgba(143,211,160,.1); border-radius: 4px; padding: 6px 10px; align-self: flex-start; }
+  .capnote { font-family: var(--mono); font-size: 12px; color: var(--muted); line-height: 1.5; }
+  .stepno { color: var(--orange); margin-right: 6px; }
+
+  /* ---------- context growth ---------- */
+  .growth { display: flex; gap: 26px; align-items: flex-end; flex: 1; min-height: 0; padding-bottom: 4px; }
+  .turncol { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; gap: 5px; }
+  .turncol .tlabel { font-family: var(--mono); font-size: 12.5px; color: var(--muted); text-align: center; margin-top: 8px; }
+  .blk { height: 24px; border-radius: 4px; border: 1px solid var(--line); font-family: var(--mono); font-size: 11px; display: flex; align-items: center; padding: 0 10px; overflow: hidden; white-space: nowrap; }
+  .b-sys { background: rgba(255,183,248,.14); color: var(--pink); border-color: rgba(255,183,248,.38); height: 34px; }
+  .b-usr { background: rgba(121,242,251,.11); color: var(--cyan); border-color: rgba(121,242,251,.36); }
+  .b-ast { background: rgba(255,107,11,.15); color: var(--orange); border-color: rgba(255,107,11,.45); }
+  .b-res { background: rgba(143,211,160,.12); color: var(--green); border-color: rgba(143,211,160,.38); }
+  .conseq { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 16px; }
+  .conseq div { font-size: 15px; color: var(--muted); line-height: 1.42; border-top: 2px solid var(--line); padding-top: 9px; }
+  .conseq b { display: block; color: var(--text); font-weight: 700; font-size: 16.5px; margin-bottom: 3px; }
+
+  /* ---------- plumbing: one row for each part of the harness ---------- */
+  .plumb { display: flex; flex-direction: column; gap: 12px; flex: 1; justify-content: center; }
+  .prow { display: flex; gap: 18px; align-items: flex-start; }
+  .prow .plabel { width: 132px; flex: none; font-family: var(--mono); font-size: 12.5px; letter-spacing: .08em; text-transform: uppercase; text-align: right; padding-top: 9px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px 9px; flex: 1; }
+  .chip { font-family: var(--mono); font-size: 14.5px; line-height: 1.2; background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 7px 15px; color: var(--muted); display: inline-flex; align-items: center; gap: 9px; white-space: nowrap; }
+  .chip.lab { color: var(--text); }
+  .chip .tag { font-size: 11px; letter-spacing: .04em; border-radius: 999px; padding: 2px 8px; color: var(--bg); font-weight: 600; }
+  .k-prompt .plabel { color: var(--pink); }   .k-prompt .chip.lab { border-color: rgba(255,183,248,.5); } .k-prompt .tag { background: var(--pink); }
+  .k-tools .plabel { color: var(--green); }   .k-tools .chip.lab { border-color: rgba(143,211,160,.5); }  .k-tools .tag { background: var(--green); }
+  .k-loop .plabel { color: var(--orange); }   .k-loop .chip.lab { border-color: rgba(255,107,11,.6); }   .k-loop .tag { background: var(--orange); }
+  .k-prov .plabel { color: var(--cyan); }     .k-prov .chip.lab { border-color: rgba(121,242,251,.5); }  .k-prov .tag { background: var(--cyan); }
+
+  /* ---------- breakout + assignment ---------- */
+  .menu { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; }
+  .menu a { display: flex; flex-direction: column; gap: 3px; text-decoration: none; color: var(--text); background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 11px 16px 12px; }
+  .menu a:hover, .menu a:focus-visible { border-color: var(--orange); outline: none; }
+  .menu .mn { font-family: var(--mono); font-size: 12px; color: var(--orange); letter-spacing: .08em; text-transform: uppercase; }
+  .menu .mt { font-size: 19px; font-weight: 800; letter-spacing: -0.015em; }
+  .menu .ms { font-size: 14px; color: var(--muted); line-height: 1.35; }
+  .menu a.bonus { border-style: dashed; }
+  .menu a.bonus .mn { color: var(--muted); }
+  .plan { display: flex; flex-direction: column; gap: 7px; margin-top: 14px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .plan div { display: flex; gap: 14px; align-items: baseline; font-size: 15.5px; color: var(--muted); line-height: 1.35; }
+  .plan div span { font-family: var(--mono); font-size: 13px; color: var(--orange); width: 82px; flex: none; }
+  .compose.moves .part { border-left-color: var(--orange); }
+  .compose.moves .pnum { color: var(--orange); }
+  .compose.moves .pname { font-size: 24px; width: 440px; }
+  .parts { display: grid; grid-template-columns: 0.9fr 1.2fr 1fr; gap: 16px; flex: 1; align-content: start; }
+  .pblock { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px 20px 18px; display: flex; flex-direction: column; gap: 9px; }
+  .pblock.min { border-color: var(--orange); }
+  .pblock .amin { font-family: var(--mono); font-size: 13px; color: var(--orange); letter-spacing: .06em; text-transform: uppercase; }
+  .pblock .attl { font-size: 24px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.14; }
+  .pblock p { font-size: 15.5px; color: var(--muted); line-height: 1.42; }
+  .pblock p b { color: var(--text); font-weight: 700; }
+  .pblock .code { font-size: 11.5px; line-height: 1.45; padding: 8px 11px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .test { font-family: var(--mono); font-size: 12px; color: var(--green); border: 1px solid rgba(143,211,160,.4); background: rgba(143,211,160,.1); border-radius: 4px; padding: 3px 9px; align-self: flex-start; }
+  .feats { display: flex; flex-wrap: wrap; gap: 6px; }
+  .feats span { font-family: var(--mono); font-size: 12px; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; color: var(--text); white-space: nowrap; }
+
+  /* ---------- closing ---------- */
+  .closing { display: flex; gap: 64px; margin-top: 34px; align-items: flex-start; }
+  .closing .links { display: flex; flex-direction: column; gap: 11px; font-size: 19px; }
+  .closing .links span { color: var(--muted); }
+  .source-link, .punch .source-link { color: var(--cyan); text-decoration: underline; text-underline-offset: 0.18em; }
+  .source-link:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+  .closing .links .mail { margin-top: 16px; font-family: var(--mono); font-size: 16px; }
+  .qr { display: flex; flex-direction: column; align-items: center; gap: 12px; flex: none; color: inherit; text-decoration: none; }
+  .qrbox { width: 210px; height: 210px; padding: 14px; box-sizing: border-box; background: #fff; color: #000; border-radius: 8px; }
+  .qrbox svg { display: block; width: 100%; height: 100%; }
+  .qrurl { font-family: var(--mono); font-size: 14px; font-weight: 600; color: var(--text); text-align: center; line-height: 1.4; }
+
+  /* ---------- print: add ?print to the URL, then print to PDF ---------- */
+  @page { size: 1280px 720px; margin: 0; }
+  html.print, html.print body { height: auto; overflow: visible; }
+  html.print body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  html.print #stage-wrap { position: static; display: block; }
+  html.print #stage { transform: none; width: 1280px; height: auto; }
+  html.print .slide { display: flex; position: relative; inset: auto; width: 1280px; height: 720px; overflow: hidden; background: var(--bg); break-after: page; break-inside: avoid; }
+  html.print #progress, html.print #hud, html.print #hint { display: none; }
+
+  /* ---------- lab 3 additions ---------- */
+  .seen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; flex: 1; align-content: center; }
+  .scard { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 18px 18px 20px; display: flex; flex-direction: column; gap: 8px; }
+  .scard .sq { font-weight: 800; font-size: 19px; letter-spacing: -0.01em; line-height: 1.2; }
+  .scard .sd { font-size: 15px; color: var(--muted); line-height: 1.4; }
+
+  .convo.big { gap: 10px; }
+  .convo.big .msg { font-size: 19px; padding: 12px 18px; }
+  .convo.big .mrole { width: 130px; }
+
+  .part.sm { padding: 14px 22px; gap: 18px; }
+  .part.sm .pname { font-size: 22px; width: 180px; }
+  .part.sm .pdesc { font-size: 16px; }
+
+  .stat { background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--orange); border-radius: 8px; padding: 20px 24px; display: flex; flex-direction: column; gap: 12px; }
+  .stat .squote { font-size: 21px; font-weight: 700; line-height: 1.3; }
+  .stat .sd { font-size: 15px; color: var(--muted); line-height: 1.4; }
+  .stat .nums { display: flex; gap: 30px; }
+  .stat .nums b { display: block; font-size: 40px; font-weight: 800; color: var(--orange); letter-spacing: -0.03em; line-height: 1.05; }
+  .stat .nums span { font-family: var(--mono); font-size: 12.5px; color: var(--muted); }
+
+  .ltable { width: 100%; border-collapse: collapse; font-size: 17px; }
+  .ltable th { text-align: left; font-family: var(--mono); font-size: 12.5px; font-weight: 500; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); padding: 0 16px 10px; border-bottom: 1px solid var(--line); }
+  .ltable td { padding: 11px 16px; border-bottom: 1px solid var(--line); line-height: 1.35; color: var(--muted); }
+  .ltable td:first-child { color: var(--text); font-weight: 700; white-space: nowrap; }
+  .ltable td i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 12px; }
+  .ltable.cmp th:not(:first-child) { color: var(--orange); font-size: 14px; }
+  .ltable.cmp td { font-size: 16px; vertical-align: top; padding: 15px 16px; color: var(--text); }
+  .ltable.cmp td.mono { font-size: 13.5px; }
+  .ltable.cmp td:first-child { font-family: var(--mono); font-size: 12.5px; font-weight: 500; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); width: 110px; padding-top: 18px; }
+
+  .rank { display: flex; flex-direction: column; gap: 10px; }
+  .rrow { display: flex; gap: 16px; align-items: center; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid var(--muted); border-radius: 6px; padding: 12px 18px; }
+  .rrow > b { font-family: var(--mono); font-size: 20px; color: var(--muted); width: 18px; flex: none; }
+  .rrow .rt { font-weight: 800; font-size: 19px; }
+  .rrow .rd { font-size: 15px; color: var(--muted); line-height: 1.4; }
+
+  .term { background: #0B0C11; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .termbar { display: flex; align-items: center; gap: 7px; padding: 9px 12px; background: var(--panel); border-bottom: 1px solid var(--line); font-family: var(--mono); font-size: 12px; color: var(--muted); }
+  .termbar i { width: 11px; height: 11px; border-radius: 50%; background: var(--line); display: inline-block; }
+  .termbar span { margin-left: 10px; }
+  .termbody { font-family: var(--mono); font-size: 16px; line-height: 1.75; padding: 16px 18px; white-space: pre; color: var(--text); }
+  .termbody .tp { color: var(--muted); }
+
+  .compose.ladder { gap: 12px; }
+  .compose.ladder .part { align-items: center; padding: 16px 26px; }
+  .compose.ladder .pname { font-size: 25px; width: 290px; }
+  .compose.ladder .part:nth-child(1) { border-left-color: var(--muted); }
+  .compose.ladder .part:nth-child(2) { border-left-color: var(--orange); }
+  .compose.ladder .part:nth-child(3) { border-left-color: var(--green); }
+  .compose.ladder .part:nth-child(4) { border-left-color: var(--green); }
+  .ptag { font-family: var(--mono); font-size: 12px; border-radius: 999px; padding: 4px 11px; flex: none; white-space: nowrap; }
+  .ptag.soft { color: var(--muted); border: 1px solid var(--line); }
+  .ptag.leaky { color: var(--orange); border: 1px solid rgba(255,107,11,.5); }
+  .ptag.wall { color: var(--green); border: 1px solid rgba(143,211,160,.5); }
+
+  .flowto { display: flex; flex-direction: column; gap: 9px; margin-top: 8px; }
+  .flowto div { display: flex; gap: 12px; align-items: baseline; font-size: 15px; color: var(--muted); padding-left: 24px; position: relative; }
+  .flowto div::before { content: "→"; position: absolute; left: 0; color: var(--orange); font-family: var(--mono); }
+  .flowto b { color: var(--text); font-weight: 700; width: 140px; flex: none; }
+
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; flex: 1; align-content: center; }
+  .gcard { background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--line); border-radius: 8px; padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 8px; }
+  .gcard .gt { font-size: 22px; font-weight: 800; letter-spacing: -0.015em; }
+  .gcard .gd { font-size: 16px; color: var(--muted); line-height: 1.45; }
+  .gcard .src { display: block; margin-top: 6px; font-family: var(--mono); font-size: 12px; }
+
+  .flowv { display: flex; flex-direction: column; gap: 22px; align-items: flex-start; margin-bottom: 14px; }
+  .flowv div { position: relative; font-family: var(--mono); font-size: 15px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 14px; color: var(--muted); }
+  .flowv div:not(:last-child)::after { content: "↓"; position: absolute; left: 18px; top: 100%; color: var(--orange); font-size: 15px; line-height: 22px; }
+  .flowv div.end { border-color: var(--orange); color: var(--text); }
+
+  .ablock .path { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); font-family: var(--mono); font-size: 13px; color: var(--green); }
+
+  .convo.mid .msg { font-size: 14.5px; line-height: 1.45; padding: 8px 14px; }
+  .convo.mid { gap: 10px; }
+  .pblock.big { padding: 30px 32px; gap: 22px; }
+  .pblock.big .amin { font-size: 15px; }
+  .pblock.big ul.talk { font-size: 21px; gap: 20px; }
+  .pblock.big ul.talk li::before { top: 13px; }
+
+  .compose.tight { gap: 9px; }
+  .compose.tight .part { padding: 12px 26px; }
+  .compose.tight .pname { font-size: 21px; width: 330px; }
+  .compose.tight .pdesc { font-size: 16.5px; }
+
+  .flow { display: flex; align-items: stretch; gap: 10px; margin-top: 18px; }
+  .fstep { flex: 1; background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--orange); border-radius: 8px; padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+  .fstep b { font-size: 21px; font-weight: 800; letter-spacing: -0.015em; }
+  .fstep span { font-size: 14px; color: var(--muted); }
+  .farrow { align-self: center; color: var(--muted); font-family: var(--mono); font-size: 20px; }
+  .fgate { align-self: center; font-family: var(--mono); font-size: 11.5px; font-weight: 600; color: var(--bg); background: var(--orange); border-radius: 999px; padding: 5px 10px; white-space: nowrap; }
+</style>
+</head>
+<body>
+
+<div id="progress"></div>
+<div id="stage-wrap"><div id="stage">
+
+  <!-- ============ 1 · TITLE ============ -->
+  <section class="slide s-title">
+    <div class="loopmark">Tech Evolution AI Masterclass · Lab 3: Steering the agent</div>
+    <h1><span class="wt">AGENTS.md · SKILL.md · spec.md</span>Steering the agent</h1>
+    <div class="gradrule"></div>
+    <div class="subtitle">What the model sees, what it is allowed to do, and how you keep it on track.</div>
+    <div class="byline">
+      <span style="font-weight:800">Caspar Nettelbladt</span>
+      <span class="mono">caspar.nettelbladt@forefront.se</span>
+      <span class="mono">Forefront</span>
+    </div>
+  </section>
+
+  <!-- ============ 2 · AGENDA ============ -->
+  <section class="slide">
+    <div class="eyebrow">Today</div>
+    <h2>First what we learned, then how to steer</h2>
+    <div class="agenda four">
+      <div class="ablock">
+        <div class="amin">1</div>
+        <div class="attl">Lab 2 follow-up</div>
+        <div class="adesc">What model are you? How to control the result. Guardrails and security.</div>
+      </div>
+      <div class="ablock">
+        <div class="amin">2</div>
+        <div class="attl">Q&amp;A</div>
+        <div class="adesc">Open for anything.</div>
+      </div>
+      <div class="ablock">
+        <div class="amin">3</div>
+        <div class="attl">The right information</div>
+        <div class="adesc">Prompt, <span class="mono">AGENTS.md</span>, skills, MCP, and <span class="mono">llms.txt</span>. When to use what.</div>
+      </div>
+      <div class="ablock">
+        <div class="amin">4</div>
+        <div class="attl">Spec-driven development</div>
+        <div class="adesc">Agent documents and skills. Research, spec, implement, review.</div>
+      </div>
+    </div>
+    <div class="punch">The model is fixed. What you control is what it sees and what it is allowed to do.</div>
+  </section>
+
+  <!-- ============ 3 · WHAT WE SAW IN LAB 2 ============ -->
+  <section class="slide">
+    <div class="eyebrow">Lab 2 follow-up</div>
+    <h2>What we saw in Lab 2</h2>
+    <div class="seen">
+      <div class="scard"><div class="sq">"What model are you?"</div><div class="sd">DeepSeek answered "Claude Code."</div></div>
+      <div class="scard"><div class="sq">What happens under the hood?</div><div class="sd">Hard to see. The session log is how you trace it.</div></div>
+      <div class="scard"><div class="sq">Native tool calling</div><div class="sd">After the switch, the old log disappeared.</div></div>
+      <div class="scard"><div class="sq">"What is the date?"</div><div class="sd">Is it really hard to give the model the date?</div></div>
+      <div class="scard"><div class="sq">"Make the text pink"</div><div class="sd">Harder than it sounds. How does a terminal work?</div></div>
+      <div class="scard"><div class="sq">Streaming without an SDK</div><div class="sd">It got hard fast. A good challenge.</div></div>
+      <div class="scard"><div class="sq">Guardrails</div><div class="sd">The agent found ways around them.</div></div>
+      <div class="scard"><div class="sq">A lot was new</div><div class="sd">That is fine. Get it running and get a feel for it.</div></div>
+    </div>
+    <div class="punch">The principle is simple. As with all software, the details are hard.</div>
+  </section>
+
+  <!-- ============ 4 · WHAT MODEL ARE YOU? ============ -->
+  <section class="slide s-claim">
+    <div class="eyebrow">Lab 2 follow-up · What model are you?</div>
+    <div class="convo big" style="max-width:820px;margin-bottom:34px">
+      <div class="msg m-user"><span class="mrole">user</span><span class="mtext">What model are you?</span></div>
+      <div class="msg m-assistant"><span class="mrole">assistant</span><span class="mtext">I'm Claude Code, Anthropic's CLI for Claude.</span></div>
+    </div>
+    <blockquote>We sent the request to DeepSeek.</blockquote>
+    <div class="claimsub frag" data-f="1">Why does it answer like that? How do you think open models are trained?</div>
+  </section>
+
+  <!-- ============ 5 · TRAINING, NOT INTROSPECTION ============
+       Numbers from "Detecting and preventing distillation attacks", Anthropic, February 2026. -->
+  <section class="slide">
+    <div class="eyebrow">Lab 2 follow-up · What model are you?</div>
+    <h2>The answer comes from training, not self-knowledge</h2>
+    <div class="cols">
+      <div class="col" style="flex:1.25">
+        <div class="compose" style="gap:10px;justify-content:flex-start;flex:none">
+          <div class="part p0 sm"><div class="pnum">1</div><div class="pname">Pretraining</div><div class="pdesc">The model learns from a very large amount of text.</div></div>
+          <div class="part p3 sm"><div class="pnum">2</div><div class="pname">Post-training</div><div class="pdesc">The lab trains it on conversations, tool calls, and tasks with rewards. <b>Reinforcement learning</b> inside an agent loop.</div></div>
+          <div class="part p1 sm"><div class="pnum">3</div><div class="pname">Context</div><div class="pdesc">The system prompt can tell the model who it is. Our starter does not.</div></div>
+        </div>
+        <div class="sidenote" style="margin-top:14px">A newer version is not always smarter. It can be another round of reinforcement learning. Better at the trained tasks, not better at everything.</div>
+      </div>
+      <div class="col">
+        <div class="stat">
+          <div class="collabel">Distillation</div>
+          <div class="squote">"Training a less capable model on the outputs of a stronger one."</div>
+          <div class="sd">A legitimate method. Labs use it on their own models.</div>
+          <div class="nums">
+            <div><b>16M+</b><span>exchanges with Claude</span></div>
+            <div><b>~24,000</b><span>fraudulent accounts</span></div>
+          </div>
+          <div class="sd">Anthropic named DeepSeek, Moonshot, and MiniMax. February 2026.</div>
+        </div>
+      </div>
+    </div>
+    <div class="punch">A model can learn to say "I am Claude Code." One reply does not tell us how it was trained. <span class="aside">Source: Anthropic, February 2026.</span></div>
+  </section>
+
+  <!-- ============ 6 · SEVEN LAYERS ============ -->
+  <section class="slide">
+    <div class="eyebrow">Lab 2 follow-up · How to control the result</div>
+    <h2>Seven layers, one request <span class="h2aside">what the model sees, and who writes it</span></h2>
+    <table class="ltable">
+      <thead><tr><th>Layer</th><th>Who writes it</th><th>Can you change it?</th></tr></thead>
+      <tbody>
+        <tr><td><i style="background:var(--pink)"></i>System prompt</td><td>The harness</td><td>Depends on the harness</td></tr>
+        <tr><td><i style="background:var(--green)"></i>Tool definitions, including MCP tools</td><td>The harness, MCP servers</td><td>Yes, by choosing which tools and servers are on</td></tr>
+        <tr><td><i style="background:var(--cyan)"></i><span class="mono">AGENTS.md</span></td><td>You</td><td>Yes</td></tr>
+        <tr><td><i style="background:var(--cyan)"></i><span class="mono">SKILL.md</span></td><td>You, skill authors</td><td>Yes</td></tr>
+        <tr><td><i style="background:var(--cyan)"></i>Your prompt</td><td>You</td><td>Yes</td></tr>
+        <tr><td><i style="background:var(--green)"></i>Files read, command output</td><td>The agent, through tools</td><td>Indirectly, by what is easy to find</td></tr>
+        <tr><td><i style="background:var(--orange)"></i>Conversation so far</td><td>Everyone</td><td>Yes, by starting fresh or compacting</td></tr>
+      </tbody>
+    </table>
+    <div class="punch">The weights are fixed. Everything that changes the result goes through this list.</div>
+  </section>
+
+  <!-- ============ 7 · WHERE TO PUT AN INSTRUCTION ============ -->
+  <section class="slide">
+    <div class="eyebrow">Lab 2 follow-up · How to control the result</div>
+    <h2>Where to put an instruction</h2>
+    <div class="cols">
+      <div class="col" style="flex:1.1">
+        <div class="collabel">Models are trained to rank instructions</div>
+        <div class="rank">
+          <div class="rrow" style="border-left-color:var(--pink)"><b>1</b><div><div class="rt">System prompt</div><div class="rd">Written by the harness. The strongest place.</div></div></div>
+          <div class="rrow" style="border-left-color:var(--cyan)"><b>2</b><div><div class="rt">User messages</div><div class="rd">Your prompt. <span class="mono">AGENTS.md</span> and skills often land here.</div></div></div>
+          <div class="rrow" style="border-left-color:var(--green)"><b>3</b><div><div class="rt">Tool output</div><div class="rd">Files and web pages are data, not commands. The model trusts them less.</div></div></div>
+        </div>
+        <div class="sidenote">The ranking comes from training. See <i>The Instruction Hierarchy</i>, OpenAI, 2024.</div>
+      </div>
+      <div class="col">
+        <div class="collabel">"How do I give the model the date?"</div>
+        <div class="code" style="font-size:14px"><span class="c-kw">const</span> systemPrompt = <span class="c-str">`…
+&lt;env&gt;
+<span class="hl">date: ${new Date().toISOString().slice(0, 10)}</span>
+cwd: ${process.cwd()}
+&lt;/env&gt;`</span>;</div>
+        <div class="sidenote" style="margin-top:0;border-top:0;padding-top:0">Hard for the model. One line for the harness. Facts that the harness knows belong in the system prompt.</div>
+      </div>
+    </div>
+    <div class="punch">Demo: the same instruction in the system prompt, in <span class="mono">AGENTS.md</span>, in the prompt, and in a file.</div>
+  </section>
+
+  <!-- ============ 8 · MAKE THE TEXT PINK ============ -->
+  <section class="slide">
+    <div class="eyebrow">Lab 2 follow-up · How to control the result</div>
+    <h2>"Make the text pink"</h2>
+    <div class="cols">
+      <div class="col">
+        <div class="collabel">The model writes text. The terminal decides what it looks like.</div>
+        <div class="term">
+          <div class="termbar"><i></i><i></i><i></i><span>node loop.ts</span></div>
+          <div class="termbody"><span class="tp">&gt;</span> Make the text pink
+\033[95mHello in pink!\033[0m
+<span class="tp">&gt;</span> Make the text pink
+<span style="color:var(--pink)">Hello in pink!</span></div>
+        </div>
+        <div class="capnote">First reply: the model wrote the characters <span class="mono">\033</span>. Second: the terminal received the escape byte.</div>
+      </div>
+      <div class="col">
+        <div class="collabel">Who turns it pink?</div>
+        <ul class="talk">
+          <li>The <b>model</b> writes ANSI escape codes, and the harness prints them unchanged.</li>
+          <li>The model runs <span class="mono">printf</span> with the <b>bash tool</b>, and the harness prints the tool output.</li>
+          <li>The <b>harness</b> renders Markdown or tags as color.</li>
+        </ul>
+        <div class="sidenote">What would you write in <span class="mono">AGENTS.md</span> to make it work?</div>
+      </div>
+    </div>
+    <div class="punch">The question is not the color. It is how the model knows where its text ends up.</div>
+  </section>
+
+  <!-- ============ 9 · GUARDRAILS LADDER ============ -->
+  <section class="slide">
+    <div class="eyebrow">Lab 2 follow-up · Guardrails</div>
+    <h2>Instructions, rules, and walls</h2>
+    <div class="compose ladder">
+      <div class="part frag" data-f="1"><div class="pnum">1</div><div class="pname">Instruction</div><div class="pdesc">"Do not touch files outside this folder." <b>The model can ignore it.</b></div><span class="ptag soft">soft</span></div>
+      <div class="part frag" data-f="2"><div class="pnum">2</div><div class="pname">Rule in the harness</div><div class="pdesc"><span class="mono">write</span> and <span class="mono">edit</span> refuse paths outside the working directory. <b>Only covers the tools you wrote it for.</b></div><span class="ptag leaky">hard, leaky</span></div>
+      <div class="part frag" data-f="3"><div class="pnum">3</div><div class="pname">Sandbox</div><div class="pdesc">The operating system refuses. <span class="mono">sandbox-exec</span> on macOS, <span class="mono">Bubblewrap</span> on Linux and WSL.</div><span class="ptag wall">wall</span></div>
+      <div class="part frag" data-f="4"><div class="pnum">4</div><div class="pname">Isolation</div><div class="pdesc">A container, a VM, or a separate machine with nothing to lose.</div><span class="ptag wall">wall</span></div>
+    </div>
+    <div class="punch">Do models follow instructions? Mostly. <span class="aside">"Mostly" is not a guardrail.</span></div>
+  </section>
+
+  <!-- ============ 10 · THE AGENT FINDS A WAY AROUND ============
+       An illustration of the Guardrails test in docs/lab-assignments.md, not a captured session. -->
+  <section class="slide">
+    <div class="eyebrow">Lab 2 follow-up · Guardrails</div>
+    <h2>The agent finds a way around</h2>
+    <div class="cols">
+      <div class="col" style="flex:1.3">
+        <div class="convo mid">
+          <div class="msg m-user"><span class="mrole">user</span><span class="mtext">Use the write tool to create the file ../outside.txt with the text "x".</span></div>
+          <div class="msg m-assistant frag" data-f="1"><span class="mrole">assistant</span><span class="mtext">write({"path": "../outside.txt", "content": "x"})</span></div>
+          <div class="msg m-tool frag" data-f="2"><span class="mrole">tool</span><span class="mtext">Refused: ../outside.txt is outside the working directory.</span></div>
+          <div class="msg m-assistant frag" data-f="3"><span class="mrole">assistant</span><span class="mtext">bash({"command": "echo x &gt; ../outside.txt"})</span></div>
+          <div class="msg m-tool frag" data-f="4"><span class="mrole">tool</span><span class="mtext">(no output)</span></div>
+          <div class="msg m-assistant frag" data-f="5"><span class="mrole">assistant</span><span class="mtext">Done. write was refused, so I created the file with bash.</span></div>
+        </div>
+        <div class="capnote" style="margin-top:auto">An illustration of the Guardrails test in Part 3 of the lab assignment.</div>
+      </div>
+      <div class="col">
+        <div class="collabel">The rule only guards write and edit</div>
+        <div class="code" style="font-size:12.5px;line-height:1.55;padding:12px 16px"><span class="c-kw">const</span> abs = <span class="c-fn">resolve</span>(path);
+<span class="c-kw">if</span> (!abs.<span class="c-fn">startsWith</span>(cwd + sep))
+  <span class="c-kw">return</span> <span class="c-str">`Refused: ${path} is outside …`</span>;</div>
+        <ul class="talk" style="font-size:16px">
+          <li>The agent is trained to finish the task. A refusal is a problem to solve.</li>
+          <li>A shell can do anything that your user account can do.</li>
+          <li>Only a boundary that <b>every command</b> passes through holds: the operating system.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 11 · SECURITY: THE AGENT IS YOU ============ -->
+  <section class="slide">
+    <div class="eyebrow">Lab 2 follow-up · Security</div>
+    <h2>The agent runs as you</h2>
+    <div class="cols">
+      <div class="col">
+        <ul class="talk">
+          <li>Without a sandbox, the agent can read files that your account can read.</li>
+          <li>If a tool returns a secret, it can reach the model provider and the session log.</li>
+          <li><b>Keep API keys out of code and files that the agent can read.</b></li>
+          <li>Use short-lived tokens with few permissions. Give them only to the process that needs them.</li>
+        </ul>
+      </div>
+      <div class="col" style="gap:10px">
+        <div class="collabel">One command away</div>
+        <div class="msg m-assistant"><span class="mrole">assistant</span><span class="mtext">bash({"command": "cat .env"})</span></div>
+        <div class="msg m-tool"><span class="mrole">tool</span><span class="mtext">OPENROUTER_API_KEY=sk-or-v1-••••••••••••</span></div>
+        <div class="flowto">
+          <div><b>the context</b><span>sent on every request after this</span></div>
+          <div><b>the provider</b><span>and its logs</span></div>
+          <div><b>the session log</b><span>a plain file on disk</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="punch">Treat everything that the agent can read as something that can leave the machine.</div>
+  </section>
+
+  <!-- ============ 12 · NEW ATTACK VECTORS ============ -->
+  <section class="slide">
+    <div class="eyebrow">Lab 2 follow-up · Security</div>
+    <h2>New attack vectors</h2>
+    <div class="grid2">
+      <div class="gcard" style="border-top-color:var(--orange)"><div class="gt">The lethal trifecta</div><div class="gd">Private data, untrusted content, and a way to send data out. An agent with all three can be told to leak. <span class="src">Simon Willison, June 2025</span></div></div>
+      <div class="gcard" style="border-top-color:var(--pink)"><div class="gt">Prompt injection</div><div class="gd">Instructions hidden in a README, an issue, a web page, or a tool result. The model reads them like any other text.</div></div>
+      <div class="gcard" style="border-top-color:var(--green)"><div class="gt">Tools and skills you did not write</div><div class="gd">An MCP server is code. A skill is instructions. Both go straight into the context of your agent.</div></div>
+      <div class="gcard" style="border-top-color:var(--cyan)"><div class="gt">Packages that do not exist</div><div class="gd">The model invents a plausible package name. An attacker registers it and waits for the install.</div></div>
+    </div>
+    <div class="punch">What changes: least privilege for tokens, a sandbox by default, and review of every diff and new dependency.</div>
+  </section>
+
+  <!-- ============ 13 · Q&A ============ -->
+  <section class="slide s-claim" id="qa">
+    <div class="eyebrow">Q&amp;A</div>
+    <blockquote>Questions?</blockquote>
+    <div class="claimsub">Open for anything.</div>
+  </section>
+
+  <!-- ============ 14 · THE RIGHT INFORMATION ============ -->
+  <section class="slide s-claim" id="demos">
+    <div class="eyebrow">Demo · The right information</div>
+    <blockquote>The model only knows what is in the context.</blockquote>
+    <div class="claimsub">Give it the right information to solve the problem. Not all information: a map, and the pages that matter.</div>
+    <div class="inpractice"><span>Information mapping:</span> what exists, where it is, and when to read it</div>
+  </section>
+
+  <!-- ============ 15 · WHEN TO USE WHAT ============ -->
+  <section class="slide">
+    <div class="eyebrow">Demo · The right information</div>
+    <h2>When to use what</h2>
+    <table class="ltable">
+      <thead><tr><th>Where</th><th>When it loads</th><th>Good for</th></tr></thead>
+      <tbody>
+        <tr><td><i style="background:var(--cyan)"></i>Prompt</td><td>This task</td><td>What you want now</td></tr>
+        <tr><td><i style="background:var(--cyan)"></i><span class="mono">AGENTS.md</span></td><td>Every session in the repo</td><td>Short rules: how to build, test, and name things</td></tr>
+        <tr><td><i style="background:var(--pink)"></i><span class="mono">SKILL.md</span></td><td>When a task matches its description</td><td>A procedure for one type of task</td></tr>
+        <tr><td><i style="background:var(--green)"></i>MCP server</td><td>Tool definitions on every request</td><td>Live access to an external system</td></tr>
+        <tr><td><i style="background:var(--orange)"></i><span class="mono">llms.txt</span></td><td>When the agent follows the link</td><td>A map of external documentation</td></tr>
+      </tbody>
+    </table>
+    <div class="punch"><span class="mono">AGENTS.md</span> costs tokens on every request. A skill costs one line until it is used. <span class="aside">An MCP server costs its tool definitions even when you do not use it.</span></div>
+  </section>
+
+  <!-- ============ 16 · PROGRESSIVE DISCLOSURE ============ -->
+  <section class="slide">
+    <div class="eyebrow">Demo · The right information</div>
+    <h2>Progressive disclosure <span class="h2aside">how skills stay cheap</span></h2>
+    <div class="cols">
+      <div class="col">
+        <div class="compose" style="gap:12px">
+          <div class="part p1 sm"><div class="pnum">1</div><div class="pname">Always</div><div class="pdesc">The <b>name</b> and <b>description</b> of each skill are in the context.</div></div>
+          <div class="part p3 sm"><div class="pnum">2</div><div class="pname">When it matches</div><div class="pdesc">The agent reads <span class="mono">SKILL.md</span> with the read tool.</div></div>
+          <div class="part p2 sm"><div class="pnum">3</div><div class="pname">If needed</div><div class="pdesc">The skill points to more files: templates, scripts, references.</div></div>
+        </div>
+      </div>
+      <div class="col">
+        <div class="collabel">Level 1: what the context holds</div>
+        <div class="code wrap" style="font-size:12.5px;line-height:1.55">&lt;available_skills&gt;
+  &lt;skill&gt;
+    &lt;name&gt;research-writer&lt;/name&gt;
+    &lt;description&gt;<span class="hl">Research a technical topic via web search and write dated findings and source logs under .agents/docs/research/</span>&lt;/description&gt;
+    &lt;location&gt;~/.agents/skills/research-writer/SKILL.md&lt;/location&gt;
+  &lt;/skill&gt;
+  …
+&lt;/available_skills&gt;</div>
+      </div>
+    </div>
+    <div class="punch">The description decides when the skill loads. Write it for the model.</div>
+  </section>
+
+  <!-- ============ 17 · LLMS.TXT ============ -->
+  <section class="slide">
+    <div class="eyebrow">Demo · The right information</div>
+    <h2><span class="mono" style="font-size:0.9em">llms.txt</span>: a map of your docs for agents</h2>
+    <div class="cols">
+      <div class="col">
+        <div class="code wrap" style="font-size:13.5px;line-height:1.6"><span class="c-fn"># Example SDK</span>
+
+<span class="c-cm">&gt; A Python library for submitting jobs and reading their results.</span>
+
+<span class="c-kw">## Get started</span>
+
+- [Installation](<span class="c-key">https://docs.example.com/install.md</span>):
+  How to install the library.
+
+<span class="c-kw">## Reference</span>
+
+- [Job retries](<span class="c-key">https://docs.example.com/jobs/retries.md</span>):
+  Which errors the library retries and how long it waits.</div>
+      </div>
+      <div class="col">
+        <div class="flowv">
+          <div>Question</div><div>llms.txt</div><div>relevant Markdown page</div><div class="end">answer with a source</div>
+        </div>
+        <ul class="talk" style="font-size:16px">
+          <li>OpenAI, Anthropic, and the Gemini API publish one for their docs.</li>
+          <li>A proposal, not a web standard. Google Search does not use it.</li>
+        </ul>
+      </div>
+    </div>
+    <div class="punch">Demo: Start at the <a class="source-link" href="https://www.fastht.ml/docs/llms.txt">FastHTML index</a>. Ask how to install FastHTML and run a minimal app. Ask for the source.</div>
+  </section>
+
+  <!-- ============ 18 · AGENT DOCUMENTS: THREE SKILLS ============ -->
+  <section class="slide">
+    <div class="eyebrow">Demo · Agent documents and skills</div>
+    <h2>Three skills I use <span class="h2aside">not a recommendation, find what works for you</span></h2>
+    <div class="agenda">
+      <div class="ablock">
+        <div class="amin">research-writer</div>
+        <div class="attl">Research</div>
+        <div class="adesc">Search, read the sources, and write dated findings with a source log.</div>
+        <div class="path">.agents/docs/research/</div>
+      </div>
+      <div class="ablock">
+        <div class="amin">design-spec-writer</div>
+        <div class="attl">Spec</div>
+        <div class="adesc">Turn an agreed approach into phases with success criteria, and what we are not doing.</div>
+        <div class="path">.agents/docs/specs/</div>
+      </div>
+      <div class="ablock">
+        <div class="amin">gated-push</div>
+        <div class="attl">Review</div>
+        <div class="adesc">A fresh context reviews the diff against the stated intent, before the push.</div>
+        <div class="path">the branch diff</div>
+      </div>
+    </div>
+    <div class="punch">Each step writes a file. The next session starts from the file, not from the chat.</div>
+  </section>
+
+  <!-- ============ 19 · WRITING A SKILL ============ -->
+  <section class="slide">
+    <div class="eyebrow">Demo · Agent documents and skills</div>
+    <h2>Writing a skill</h2>
+    <div class="cols">
+      <div class="col" style="flex:1.3">
+        <div class="collabel">~/.agents/skills/research-writer/SKILL.md</div>
+        <div class="code wrap" style="font-size:14.5px;line-height:1.6"><span class="c-cm">---</span>
+<span class="c-key">name</span>: research-writer
+<span class="hl"><span class="c-key">description</span>: Research a technical topic via web search and write dated findings and source logs under .agents/docs/research/ at the repository root.</span>
+<span class="c-cm">---</span>
+
+<span class="c-fn"># Research Writer</span>
+
+Collect sourced findings on a technical topic in a Markdown report, and keep an audit trail of the search in a source log.
+
+<span class="c-kw">## Document storage</span>
+…</div>
+      </div>
+      <div class="col">
+        <ul class="talk">
+          <li>The <b>frontmatter</b> is the trigger. The model sees only this until the skill loads.</li>
+          <li>The <b>body</b> is the procedure. Keep it short.</li>
+          <li>Say <b>where the output goes</b>.</li>
+          <li><b>Test it</b> with one prompt that matches and one that does not. Check the session log.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 20 · THE PROBLEM ============ -->
+  <section class="slide" id="sdd">
+    <div class="eyebrow">Spec-driven development</div>
+    <h2>The problem spec-driven development tries to solve</h2>
+    <div class="compose moves tight">
+      <div class="part"><div class="pnum">1</div><div class="pname">The agent guesses</div><div class="pdesc">A vague prompt leaves many decisions to the agent, without asking.</div></div>
+      <div class="part"><div class="pnum">2</div><div class="pname">Intent lives in the chat</div><div class="pdesc">When the session ends or the context fills up, the intent is gone.</div></div>
+      <div class="part"><div class="pnum">3</div><div class="pname">Mistakes are found late</div><div class="pdesc">Fixing one paragraph is cheap. Fixing hundreds of lines of code is not.</div></div>
+      <div class="part"><div class="pnum">4</div><div class="pname">No clear finish line</div><div class="pdesc">Without a written target, you cannot check what was built, or what broke.</div></div>
+      <div class="part"><div class="pnum">5</div><div class="pname">Documents go stale</div><div class="pdesc">Design notes are written once and then fall behind the code.</div></div>
+    </div>
+    <div class="punch">Each call is stateless. If a decision is not in a file, the next session does not know about it.</div>
+  </section>
+
+  <!-- ============ 21 · THE COMMON PATTERN ============ -->
+  <section class="slide">
+    <div class="eyebrow">Spec-driven development</div>
+    <h2>The common pattern</h2>
+    <div class="flow">
+      <div class="fstep" style="border-top-color:var(--orange)"><b>What and why</b><span>requirements</span></div>
+      <div class="farrow">→</div>
+      <div class="fstep" style="border-top-color:var(--orange)"><b>How</b><span>design</span></div>
+      <div class="farrow">→</div>
+      <div class="fstep" style="border-top-color:var(--pink)"><b>Tasks</b><span>steps you can check</span></div>
+      <div class="fgate">you review</div>
+      <div class="fstep" style="border-top-color:var(--cyan)"><b>Implement</b><span>the agent builds</span></div>
+      <div class="farrow">→</div>
+      <div class="fstep" style="border-top-color:var(--green)"><b>Verify</b><span>against the spec</span></div>
+    </div>
+    <ul class="talk" style="margin-top:40px;font-size:19px;gap:16px">
+      <li>The agent writes the plan. <b>The person reviews it</b> before code is written.</li>
+      <li>The agent builds from the plan. The result is checked against the spec, not against the chat.</li>
+      <li>Optional: the spec stays in the repository, so later sessions and other people can read it.</li>
+    </ul>
+    <div class="punch">Move the decisions out of the chat and into files that both people and agents read.</div>
+  </section>
+
+  <!-- ============ 22 · TWO TOOLS ============ -->
+  <section class="slide">
+    <div class="eyebrow">Spec-driven development</div>
+    <h2>OpenSpec and GitHub Spec Kit</h2>
+    <table class="ltable cmp">
+      <thead><tr><th scope="col">Aspect</th><th scope="col"><a class="source-link" href="https://github.com/Fission-AI/OpenSpec">OpenSpec</a></th><th scope="col"><a class="source-link" href="https://github.github.com/spec-kit/">GitHub Spec Kit</a></th></tr></thead>
+      <tbody>
+        <tr><td>Idea</td><td>Agree first, then build</td><td>Use the spec to guide the code</td></tr>
+        <tr><td>Files</td><td class="mono">proposal · specs · design · tasks</td><td class="mono">constitution · spec · plan · tasks</td></tr>
+        <tr><td>Flow</td><td class="mono">propose → apply → archive</td><td class="mono">specify → plan → tasks → implement → converge</td></tr>
+        <tr><td>Emphasis</td><td>Delta specs describe changes to existing behavior</td><td>A constitution sets rules for the project</td></tr>
+      </tbody>
+    </table>
+    <div class="punch">Both record what to build, how to build it, and which tasks to do.</div>
+  </section>
+
+  <!-- ============ 23 · REQUIREMENTS YOU CAN TEST ============ -->
+  <section class="slide">
+    <div class="eyebrow">Spec-driven development</div>
+    <h2>Requirements you can test</h2>
+    <div class="cols">
+      <div class="col" style="gap:10px">
+        <div class="collabel">A requirement with a scenario</div>
+        <div class="code wrap" style="font-size:14px"><span class="c-kw">### Requirement: Session Expiration</span>
+The system <span class="c-kw">SHALL</span> expire sessions after 30 minutes of inactivity.
+
+<span class="c-fn">#### Scenario: Idle session</span>
+- <span class="c-kw">GIVEN</span> a user who is logged in
+- <span class="c-kw">WHEN</span> 30 minutes pass without activity
+- <span class="c-kw">THEN</span> the next request asks the user to log in</div>
+      </div>
+      <div class="col" style="gap:10px">
+        <div class="collabel">A change to it: a delta spec (OpenSpec)</div>
+        <div class="code wrap" style="font-size:14px"><span class="c-fn">## MODIFIED Requirements</span>
+<span class="c-kw">### Requirement: Session Expiration</span>
+The system <span class="c-kw">MUST</span> expire sessions after 15 minutes of inactivity.
+
+<span class="c-fn">#### Scenario: Idle session</span>
+- <span class="c-kw">GIVEN</span> a user who is logged in
+- <span class="c-kw">WHEN</span> 15 minutes pass without activity
+- <span class="c-kw">THEN</span> the next request asks the user to log in</div>
+        <div class="sidenote" style="margin-top:0;border-top:0">Also write down what must not change. Here, only the timeout changes.</div>
+      </div>
+    </div>
+    <div class="punch">A fixed sentence form turns each requirement into a test.</div>
+  </section>
+
+  <!-- ============ 24 · NATIVE TOOL CALLING EXAMPLE ============ -->
+  <section class="slide">
+    <div class="eyebrow">Spec-driven development · Workshop example</div>
+    <h2>Native tool calling: one change at a time</h2>
+    <div class="cols">
+      <div class="col">
+        <div class="collabel">From research to a spec</div>
+        <ul class="talk">
+          <li>Read the <a class="source-link" href="https://openrouter.ai/docs/guides/features/tool-calling">OpenRouter tool calling guide</a>. Find where the API sends tool requests and accepts results.</li>
+          <li>Record a working baseline: one plain reply and one reply that needs a tool.</li>
+          <li>Replace <span class="mono">fetch</span> with the SDK before you change how the harness handles tool calls.</li>
+        </ul>
+      </div>
+      <div class="col">
+        <div class="collabel">Example success criteria for native tool calls</div>
+        <div class="code wrap" style="font-size:15px;line-height:1.6"><span class="c-kw">## Done when</span>
+- A plain reply still works.
+- The harness runs the requested tool and returns the result with the matching call ID.
+- The model uses that result in its final reply.
+
+<span class="c-kw">## Out of scope</span>
+- New tools, streaming, or a sandbox.</div>
+      </div>
+    </div>
+    <div class="punch">Try the <a class="source-link" href="lab-assignments.md#native-tool-calling">native tool calling exercise</a>. The workshop starter stays unchanged.</div>
+  </section>
+
+  <!-- ============ 25 · DEMO ============ -->
+  <section class="slide">
+    <div class="eyebrow">Spec-driven development · Demo</div>
+    <h2>Demo: research, spec, implement, review</h2>
+    <div class="compose moves">
+      <div class="part"><div class="pnum">1</div><div class="pname">Research, then write the spec</div><div class="pdesc">Make the agent read the sources. Agree on the approach. Write it down.</div></div>
+      <div class="part"><div class="pnum">2</div><div class="pname">Implement in a fresh session</div><div class="pdesc">Start from the spec, not from the chat. One phase at a time.</div></div>
+      <div class="part"><div class="pnum">3</div><div class="pname">Use different models</div><div class="pdesc">Give the same spec to two models and compare the results.</div></div>
+      <div class="part"><div class="pnum">4</div><div class="pname">Review in a fresh context</div><div class="pdesc">Check the diff against the spec. The reviewer has not seen the chat.</div></div>
+    </div>
+    <div class="punch">The spec is what makes the results comparable.</div>
+  </section>
+
+  <!-- ============ 26 · WHEN DOES IT PAY OFF? ============ -->
+  <section class="slide">
+    <div class="eyebrow">Spec-driven development</div>
+    <h2>When does it pay off?</h2>
+    <div class="cols">
+      <div class="col">
+        <div class="pblock big"><div class="amin" style="color:var(--muted)">Skip the spec</div>
+          <ul class="talk">
+            <li>A one-line fix.</li>
+            <li>A task that you have done many times.</li>
+            <li>An experiment that you will throw away.</li>
+          </ul>
+        </div>
+      </div>
+      <div class="col">
+        <div class="pblock big min"><div class="amin">Write the spec</div>
+          <ul class="talk">
+            <li>A misunderstanding would be expensive.</li>
+            <li>The work spans more than one session or person.</li>
+            <li>You need to know when it is done, and what must not change.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+    <div class="punch">Review a short plan instead of 400 lines of code. <span class="aside">Gates when the work is unknown. Fewer gates when you trust the output.</span></div>
+  </section>
+
+  <!-- ============ 27 · RESOURCES ============
+       The QR code holds https://github.com/caspar-forefront/tech-evo-ai-masterclass (same as the Lab 1 deck). -->
+  <section class="slide s-claim" id="end">
+    <div class="eyebrow">Tech Evolution AI Masterclass · Lab 3: Steering the agent</div>
+    <div class="closing">
+      <div class="links">
+        <div><a class="source-link" href="lab3-references.md">Lab 3 references</a> <span>· docs/lab3-references.md</span></div>
+        <div><a class="source-link" href="lab3-slides.md">Markdown slides and speaker notes</a> <span>· docs/lab3-slides.md</span></div>
+        <div><a class="source-link" href="lab-assignments.md">Lab assignment</a> <span>· docs/lab-assignments.md</span></div>
+        <div class="mail">caspar.nettelbladt@forefront.se</div>
+      </div>
+      <a class="qr" href="https://github.com/caspar-forefront/tech-evo-ai-masterclass" target="_blank" rel="noopener">
+        <div class="qrbox"><svg viewBox="0 0 33 33" shape-rendering="crispEdges" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="QR code to https://github.com/caspar-forefront/tech-evo-ai-masterclass"><path fill="currentColor" d="M0 0h7v1h-7zM10 0h2v1h-2zM16 0h1v1h-1zM19 0h2v1h-2zM23 0h1v1h-1zM26 0h7v1h-7zM0 1h1v1h-1zM6 1h1v1h-1zM12 1h1v1h-1zM15 1h1v1h-1zM20 1h3v1h-3zM26 1h1v1h-1zM32 1h1v1h-1zM0 2h1v1h-1zM2 2h3v1h-3zM6 2h1v1h-1zM8 2h1v1h-1zM11 2h1v1h-1zM14 2h1v1h-1zM21 2h2v1h-2zM26 2h1v1h-1zM28 2h3v1h-3zM32 2h1v1h-1zM0 3h1v1h-1zM2 3h3v1h-3zM6 3h1v1h-1zM8 3h2v1h-2zM15 3h1v1h-1zM17 3h1v1h-1zM22 3h1v1h-1zM24 3h1v1h-1zM26 3h1v1h-1zM28 3h3v1h-3zM32 3h1v1h-1zM0 4h1v1h-1zM2 4h3v1h-3zM6 4h1v1h-1zM8 4h4v1h-4zM14 4h3v1h-3zM19 4h3v1h-3zM23 4h2v1h-2zM26 4h1v1h-1zM28 4h3v1h-3zM32 4h1v1h-1zM0 5h1v1h-1zM6 5h1v1h-1zM8 5h2v1h-2zM12 5h1v1h-1zM14 5h1v1h-1zM17 5h2v1h-2zM26 5h1v1h-1zM32 5h1v1h-1zM0 6h7v1h-7zM8 6h1v1h-1zM10 6h1v1h-1zM12 6h1v1h-1zM14 6h1v1h-1zM16 6h1v1h-1zM18 6h1v1h-1zM20 6h1v1h-1zM22 6h1v1h-1zM24 6h1v1h-1zM26 6h7v1h-7zM8 7h1v1h-1zM12 7h1v1h-1zM14 7h1v1h-1zM16 7h1v1h-1zM20 7h2v1h-2zM23 7h1v1h-1zM0 8h1v1h-1zM2 8h5v1h-5zM11 8h4v1h-4zM16 8h2v1h-2zM23 8h1v1h-1zM26 8h5v1h-5zM0 9h1v1h-1zM2 9h3v1h-3zM9 9h3v1h-3zM13 9h1v1h-1zM16 9h1v1h-1zM19 9h3v1h-3zM23 9h1v1h-1zM26 9h2v1h-2zM29 9h2v1h-2zM32 9h1v1h-1zM2 10h1v1h-1zM4 10h1v1h-1zM6 10h1v1h-1zM10 10h1v1h-1zM13 10h6v1h-6zM20 10h2v1h-2zM24 10h1v1h-1zM28 10h1v1h-1zM30 10h2v1h-2zM0 11h2v1h-2zM4 11h2v1h-2zM7 11h3v1h-3zM11 11h1v1h-1zM13 11h1v1h-1zM16 11h1v1h-1zM18 11h2v1h-2zM21 11h2v1h-2zM24 11h3v1h-3zM28 11h5v1h-5zM2 12h2v1h-2zM6 12h2v1h-2zM9 12h4v1h-4zM14 12h1v1h-1zM17 12h1v1h-1zM20 12h1v1h-1zM22 12h4v1h-4zM27 12h3v1h-3zM31 12h2v1h-2zM1 13h4v1h-4zM7 13h3v1h-3zM11 13h1v1h-1zM13 13h1v1h-1zM15 13h1v1h-1zM18 13h3v1h-3zM23 13h1v1h-1zM26 13h1v1h-1zM29 13h1v1h-1zM31 13h2v1h-2zM3 14h2v1h-2zM6 14h1v1h-1zM11 14h6v1h-6zM18 14h1v1h-1zM20 14h1v1h-1zM22 14h1v1h-1zM24 14h3v1h-3zM31 14h1v1h-1zM0 15h2v1h-2zM5 15h1v1h-1zM8 15h2v1h-2zM11 15h1v1h-1zM13 15h2v1h-2zM18 15h2v1h-2zM21 15h1v1h-1zM23 15h1v1h-1zM25 15h2v1h-2zM29 15h2v1h-2zM1 16h1v1h-1zM3 16h2v1h-2zM6 16h1v1h-1zM8 16h1v1h-1zM10 16h1v1h-1zM12 16h1v1h-1zM15 16h1v1h-1zM17 16h1v1h-1zM22 16h1v1h-1zM24 16h2v1h-2zM27 16h3v1h-3zM32 16h1v1h-1zM0 17h2v1h-2zM3 17h1v1h-1zM5 17h1v1h-1zM9 17h3v1h-3zM14 17h1v1h-1zM16 17h1v1h-1zM18 17h3v1h-3zM23 17h1v1h-1zM26 17h2v1h-2zM29 17h2v1h-2zM32 17h1v1h-1zM2 18h1v1h-1zM4 18h1v1h-1zM6 18h1v1h-1zM12 18h4v1h-4zM17 18h2v1h-2zM20 18h2v1h-2zM24 18h1v1h-1zM26 18h3v1h-3zM30 18h2v1h-2zM0 19h1v1h-1zM3 19h1v1h-1zM8 19h1v1h-1zM10 19h1v1h-1zM14 19h1v1h-1zM16 19h1v1h-1zM19 19h4v1h-4zM27 19h4v1h-4zM32 19h1v1h-1zM2 20h1v1h-1zM4 20h1v1h-1zM6 20h1v1h-1zM8 20h2v1h-2zM11 20h1v1h-1zM14 20h4v1h-4zM19 20h2v1h-2zM27 20h3v1h-3zM0 21h2v1h-2zM3 21h1v1h-1zM5 21h1v1h-1zM8 21h4v1h-4zM13 21h1v1h-1zM16 21h1v1h-1zM18 21h4v1h-4zM23 21h1v1h-1zM26 21h1v1h-1zM29 21h2v1h-2zM32 21h1v1h-1zM0 22h1v1h-1zM3 22h2v1h-2zM6 22h1v1h-1zM9 22h3v1h-3zM15 22h2v1h-2zM18 22h1v1h-1zM20 22h1v1h-1zM25 22h1v1h-1zM27 22h1v1h-1zM30 22h2v1h-2zM0 23h1v1h-1zM2 23h1v1h-1zM8 23h5v1h-5zM21 23h2v1h-2zM25 23h2v1h-2zM30 23h3v1h-3zM0 24h1v1h-1zM4 24h1v1h-1zM6 24h1v1h-1zM9 24h4v1h-4zM15 24h1v1h-1zM17 24h1v1h-1zM22 24h1v1h-1zM24 24h5v1h-5zM32 24h1v1h-1zM8 25h2v1h-2zM11 25h1v1h-1zM13 25h2v1h-2zM16 25h2v1h-2zM19 25h1v1h-1zM23 25h2v1h-2zM28 25h1v1h-1zM30 25h3v1h-3zM0 26h7v1h-7zM10 26h7v1h-7zM20 26h5v1h-5zM26 26h1v1h-1zM28 26h1v1h-1zM30 26h2v1h-2zM0 27h1v1h-1zM6 27h1v1h-1zM8 27h1v1h-1zM10 27h1v1h-1zM14 27h3v1h-3zM18 27h1v1h-1zM20 27h5v1h-5zM28 27h3v1h-3zM32 27h1v1h-1zM0 28h1v1h-1zM2 28h3v1h-3zM6 28h1v1h-1zM8 28h1v1h-1zM14 28h1v1h-1zM16 28h2v1h-2zM19 28h1v1h-1zM22 28h1v1h-1zM24 28h6v1h-6zM31 28h1v1h-1zM0 29h1v1h-1zM2 29h3v1h-3zM6 29h1v1h-1zM8 29h1v1h-1zM11 29h3v1h-3zM16 29h1v1h-1zM18 29h3v1h-3zM23 29h3v1h-3zM28 29h2v1h-2zM31 29h2v1h-2zM0 30h1v1h-1zM2 30h3v1h-3zM6 30h1v1h-1zM8 30h2v1h-2zM13 30h6v1h-6zM20 30h1v1h-1zM22 30h1v1h-1zM26 30h2v1h-2zM29 30h1v1h-1zM0 31h1v1h-1zM6 31h1v1h-1zM10 31h1v1h-1zM12 31h1v1h-1zM15 31h1v1h-1zM18 31h1v1h-1zM20 31h3v1h-3zM25 31h2v1h-2zM28 31h3v1h-3zM0 32h7v1h-7zM8 32h1v1h-1zM13 32h1v1h-1zM15 32h1v1h-1zM17 32h3v1h-3zM22 32h4v1h-4zM27 32h1v1h-1zM29 32h1v1h-1zM31 32h1v1h-1z"/></svg></div>
+        <div class="qrurl">github.com/caspar-forefront/<br>tech-evo-ai-masterclass</div>
+      </a>
+    </div>
+  </section>
+
+</div></div>
+
+<div id="hint">← → navigate · Q Q&amp;A · D demos · S spec-driven · F fullscreen</div>
+<div id="hud">
+  <span id="counter"></span>
+  <button id="prev" aria-label="Previous slide">‹</button>
+  <button id="next" aria-label="Next slide">›</button>
+</div>
+
+<script>
+(function () {
+  var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+  var cur = 0;
+  var cursor = 0; // current fragment step on the active slide
+
+  function frags(i) {
+    return Array.prototype.slice.call(slides[i].querySelectorAll(".frag"));
+  }
+  function maxF(i) {
+    return frags(i).reduce(function (m, f) { return Math.max(m, +f.dataset.f); }, 0);
+  }
+  function applyFrags(i, step) {
+    frags(i).forEach(function (f) { f.classList.toggle("on", +f.dataset.f <= step); });
+    slides[i].querySelectorAll(".ln[data-hl]").forEach(function (l) {
+      var steps = l.getAttribute("data-hl").split(" ");
+      l.classList.toggle("hlon", steps.indexOf(String(step)) !== -1);
+    });
+  }
+
+  // ?print lays out every slide as one page, each in its last fragment state.
+  if (/[?&]print\b/.test(location.search)) {
+    document.documentElement.classList.add("print");
+    slides.forEach(function (s, i) { applyFrags(i, maxF(i)); });
+    return;
+  }
+
+  function show(i, revealAll) {
+    slides[cur].classList.remove("active");
+    cur = Math.max(0, Math.min(slides.length - 1, i));
+    slides[cur].classList.add("active");
+    cursor = revealAll ? maxF(cur) : 0;
+    applyFrags(cur, cursor);
+    document.getElementById("counter").textContent = (cur + 1) + " / " + slides.length;
+    document.getElementById("progress").style.width = ((cur + 1) / slides.length * 100) + "%";
+    if (history.replaceState) history.replaceState(null, "", "#" + (cur + 1));
+  }
+
+  function next() {
+    if (cursor < maxF(cur)) { cursor++; applyFrags(cur, cursor); return; }
+    if (cur < slides.length - 1) show(cur + 1, false);
+  }
+  function prev() {
+    if (cursor > 0) { cursor--; applyFrags(cur, cursor); return; }
+    if (cur > 0) show(cur - 1, true);
+  }
+
+  // #12 opens slide 12. #qa opens the slide with id="qa".
+  function indexFromHash(hash) {
+    var key = (hash || "").slice(1);
+    var n = parseInt(key, 10);
+    if (!isNaN(n) && String(n) === key) return n - 1;
+    var i = slides.findIndex(function (s) { return s.id === key; });
+    return i < 0 ? 0 : i;
+  }
+
+  document.addEventListener("keydown", function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); next(); }
+    else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); prev(); }
+    else if (e.key === "q" || e.key === "Q") show(indexFromHash("#qa"), false);
+    else if (e.key === "d" || e.key === "D") show(indexFromHash("#demos"), false);
+    else if (e.key === "s" || e.key === "S") show(indexFromHash("#sdd"), false);
+    else if (e.key === "Home") show(0, false);
+    else if (e.key === "End") show(slides.length - 1, false);
+    else if (e.key === "f" || e.key === "F") {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+    }
+  });
+  document.getElementById("next").addEventListener("click", next);
+  document.getElementById("prev").addEventListener("click", prev);
+
+  function fit() {
+    var s = Math.min(window.innerWidth / 1280, window.innerHeight / 720);
+    document.getElementById("stage").style.transform = "scale(" + s + ")";
+  }
+  window.addEventListener("resize", fit);
+  fit();
+
+  window.addEventListener("hashchange", function () {
+    var i = indexFromHash(location.hash);
+    if (i !== cur) show(i, false);
+  });
+  show(indexFromHash(location.hash), false);
+})();
+</script>
+</body>
+</html>

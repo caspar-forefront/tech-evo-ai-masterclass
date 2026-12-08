@@ -52,3 +52,7 @@ These sources explain the same ideas in other ways:
 - [How to Build an Agent](https://ampcode.com/notes/how-to-build-an-agent) by Thorsten Ball builds an agent with native tool calling from the first step.
 
 Three production harnesses are open source, so you can read how they solve each problem: [Pi](https://github.com/earendil-works/pi), [OpenCode](https://github.com/anomalyco/opencode), and [Codex](https://github.com/openai/codex). Pi is the closest to the starter.
+
+## Lab 3: Steering the agent
+
+This lab covers what a coding agent sees, what it can do, and how to guide its work. Download the [HTML presentation](docs/lab3-presentation.html) and open it in a browser to present. Read the [Markdown slides and speaker notes](docs/lab3-slides.md) on GitHub, or use the [Lab 3 references](docs/lab3-references.md) to follow the sources and try the demos.
